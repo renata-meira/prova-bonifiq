@@ -1,44 +1,44 @@
 ﻿using ProvaPub.Models;
 using ProvaPub.Repository;
 
-namespace ProvaPub.Services
+public class OrderService
 {
-	public class OrderService
-	{
-        TestDbContext _ctx;
+    private readonly TestDbContext _ctx;
+    private readonly IEnumerable<IPaymentMethod> _paymentMethods;
 
-        public OrderService(TestDbContext ctx)
+    public OrderService(TestDbContext ctx, IEnumerable<IPaymentMethod> paymentMethods)
+    {
+        _ctx = ctx;
+        _paymentMethods = paymentMethods;
+    }
+
+    public async Task<Order> PayOrder(string paymentMethod, decimal paymentValue, int customerId)
+    {
+        var method = _paymentMethods.FirstOrDefault(m => m.Name == paymentMethod.ToLower());
+        if (method == null)
+            throw new InvalidOperationException($"Forma de pagamento '{paymentMethod}' não suportada.");
+
+        await method.ProcessPayment(paymentValue);
+
+        var order = new Order
         {
-            _ctx = ctx;
-        }
+            Value = paymentValue,
+            CustomerId = customerId,
+            OrderDate = DateTime.UtcNow 
+        };
 
-        public async Task<Order> PayOrder(string paymentMethod, decimal paymentValue, int customerId)
-		{
-			if (paymentMethod == "pix")
-			{
-				//Faz pagamento...
-			}
-			else if (paymentMethod == "creditcard")
-			{
-				//Faz pagamento...
-			}
-			else if (paymentMethod == "paypal")
-			{
-				//Faz pagamento...
-			}
+        await InsertOrder(order);
 
-			return await InsertOrder(new Order() //Retorna o pedido para o controller
-            {
-                Value = paymentValue
-            });
+        var brasilTimeZone = TimeZoneInfo.FindSystemTimeZoneById("E. South America Standard Time"); 
+        order.OrderDate = TimeZoneInfo.ConvertTimeFromUtc(order.OrderDate, brasilTimeZone);
 
+        return order;
+    }
 
-		}
-
-		public async Task<Order> InsertOrder(Order order)
-        {
-			//Insere pedido no banco de dados
-			return (await _ctx.Orders.AddAsync(order)).Entity;
-        }
-	}
+    private async Task<Order> InsertOrder(Order order)
+    {
+        var entity = (await _ctx.Orders.AddAsync(order)).Entity;
+        await _ctx.SaveChangesAsync();
+        return entity;
+    }
 }
